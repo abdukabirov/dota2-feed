@@ -1,6 +1,6 @@
 name: Test and Release
 
-on:
+"on":
   push:
     branches:
       - master

@@ -1,221 +1,192 @@
-# Dota 2 Feed
+<!-- markdownlint-disable MD033 -->
+<h1 align="center">Dota 2 Feed</h1>
 
-Dota 2 Feed is a Python Telegram bot that monitors professional Dota 2 matches
-and publishes illustrated draft previews and match results to a configured
-channel.
+<p align="center">A Telegram bot that tracks professional Dota 2 matches and publishes illustrated draft previews and match results.</p>
+
+<p align="center">
+  <img alt="Python" src="https://img.shields.io/badge/-Python-3776AB?style=flat-square&amp;logo=python&amp;logoColor=white" />
+  <img alt="Docker" src="https://img.shields.io/badge/-Docker-2496ED?style=flat-square&amp;logo=docker&amp;logoColor=white" />
+  <img alt="Telegram Bot API" src="https://img.shields.io/badge/-Telegram_Bot_API-26A5E4?style=flat-square&amp;logo=telegram&amp;logoColor=white" />
+  <img alt="Pillow" src="https://img.shields.io/badge/-Pillow-3776AB?style=flat-square" />
+</p>
+
+<p align="center"><a href="https://t.me/dotawatch">Telegram Channel</a> · <a href="https://github.com/abdukabirov/dota2-feed/releases/latest">Latest Release</a> · <a href="CHANGELOG.md">Changelog</a></p>
+<!-- markdownlint-enable MD033 -->
 
 ## Overview
 
-The bot periodically discovers matches from configured tier-one tournaments.
-It posts a preview after the draft is sufficiently complete, then posts a
-result image after the match finishes. A local JSON state file records posted
-matches and live-match progress so restarts do not normally produce duplicates.
+Dota 2 Feed follows professional matches in configured tier-one tournaments and publishes match updates to the [DotaWatch Telegram channel](https://t.me/dotawatch). It creates illustrated draft previews and result cards with team, hero, and player information.
+
+OpenDota provides match discovery and snapshots. Steam adds live-game and scoreboard context, while STRATZ supplements match and player details when available. The bot combines these sources rather than relying on any one provider for every field.
 
 ## Features
 
-- Discovers live and recently completed professional matches, with filters for
-  tier-one events and configured leagues.
-- Publishes draft previews with team and player information, hero picks, bans,
-  series context, and a stream link.
-- Publishes result cards with the winner, score, duration, player statistics,
-  and available item details.
-- Recovers recently finished matches and supports manual posting and historical
-  backfills.
-- Retries transient Telegram and upstream API failures, observes rate limits,
-  and caches selected API lookups.
+- Discovers live and recently completed professional matches, with configured tier-one tournament filtering.
+- Builds draft previews with team names, player details, picks, and bans when enough draft data is available.
+- Publishes result cards with the winner, score, duration, player statistics, and available item details.
+- Enriches live matches with Steam scoreboard and series information; STRATZ supplements match and player data.
+- Runs scheduled checks every four minutes by default, processing up to six candidates per cycle.
+- Persists match and draft state so it can recover across restarts and avoid duplicate posts.
+- Provides CLI commands for diagnostics, individual match posts, and league or match backfills.
 
-## Architecture
+## Preview
 
-`bot.py` starts the command-line application in `src/bot/main.py`. The
-application combines match discovery and enrichment, validates preview and
-result readiness, renders images, and sends them to Telegram.
+Example result card from the Esports World Cup 2026, showing the current `@dotawatch` channel branding.
 
-- `opendota_discovery.py` discovers leagues and professional matches and fetches
-  match snapshots, team details, and player details from OpenDota.
-- `steam_fetcher.py` retrieves live league game data from the Steam Web API.
-- `stratz_fetcher.py` uses STRATZ GraphQL for match details and Dota constants;
-  it falls back to the OpenDota-maintained dotaconstants dataset for hero and
-  item metadata when needed.
-- `src/bot/discovery.py` filters and tracks live, recently deactivated, and
-  recently completed matches.
-- `image_generator.py` renders preview and result cards; `formatter.py` builds
-  their Telegram captions.
-- `storage.py` maintains the JSON state ledger, including posted-match records,
-  tracked live games, and cached draft data.
+<!-- markdownlint-disable MD033 -->
+<p align="center"><img src="docs/images/ewc-2026-result.png" alt="Esports World Cup 2026 match result card with DotaWatch channel branding" width="80%" /></p>
+<!-- markdownlint-enable MD033 -->
 
-The bot uses OpenDota, Steam, and STRATZ as upstream data sources and the
-Telegram Bot API for delivery. API availability and credentials can affect the
-detail available for a particular match.
+## How it works
 
-## Technology
+```text
+┌───────────┐  ┌────────────┐  ┌────────┐
+│ OpenDota  │  │ Steam API  │  │ STRATZ │
+└─────┬─────┘  └─────┬──────┘  └───┬────┘
+      │              │             │
+      └──────────────┼─────────────┘
+                     ▼
+           Match discovery and
+          provider data enrichment
+                     │
+                     ▼
+         Tier-one filtering and
+           readiness checks
+                     │
+                     ▼
+          Persistent state and
+                  cache
+                     │
+                     ▼
+       Pillow card and caption generation
+                     │
+                     ▼
+              Telegram publication
+```
 
-- Python 3.12
-- `python-telegram-bot` and APScheduler
-- Requests for upstream HTTP APIs
-- Pillow for image generation
-- Docker for containerized deployment
+Every four minutes by default, the bot checks up to six candidates, combines available provider data, and publishes drafts or results when they are ready. Transient errors are retried where supported; cooldowns and caches limit repeated requests. Persistent match and delivery state supports restart recovery and duplicate prevention.
 
-## Prerequisites
+## Data sources
 
-- Python 3.12 or Docker
-- A Telegram bot token and a channel where the bot can publish messages
-- A Steam Web API key for Steam live league data
-- A STRATZ token for STRATZ match details
-- An OpenDota API key is optional and can help with API access limits
+| Provider | What it provides | Authentication |
+| --- | --- | --- |
+| [OpenDota](https://docs.opendota.com) | Professional match discovery, match snapshots, league, team, and player data | Optional `OPENDOTA_API_KEY` |
+| [Steam Web API](https://steamcommunity.com/dev) | Live league games, scoreboard, picks/bans, and series context | Optional `STEAM_API_KEY` |
+| [STRATZ](https://stratz.com/api) | Supplemental match details, player statistics, picks/bans, and game constants | Optional `STRATZ_TOKEN` |
+| [Telegram Bot API](https://core.telegram.org/bots/api) | Sends preview/result images and captions to the channel | Required `TELEGRAM_TOKEN` |
 
-The bot requires `TELEGRAM_TOKEN` and `CHANNEL_ID` at runtime. The channel
-defaults to `@dotawatch`. Other providers can supply fallback data when an
-optional upstream credential or endpoint is unavailable.
+OpenDota is the main discovery source; Steam and STRATZ add context and detail, but do not provide a complete replacement when another source lacks data.
 
-## Install and run
+## Getting started
+
+Requirements: Python 3.12, a Telegram bot token from [@BotFather](https://t.me/BotFather), and a Telegram channel where the bot has permission to post.
+
+### Windows PowerShell
+
+```powershell
+git clone https://github.com/abdukabirov/dota2-feed.git
+cd dota2-feed
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+$env:TELEGRAM_TOKEN = "your-telegram-bot-token"
+$env:CHANNEL_ID = "@dotawatch"
+python bot.py --validate-config
+python bot.py
+```
+
+### Linux and macOS
 
 ```bash
 git clone https://github.com/abdukabirov/dota2-feed.git
 cd dota2-feed
-python -m venv .venv
-```
-
-Activate the virtual environment and install dependencies:
-
-```bash
-# macOS or Linux
+python3.12 -m venv .venv
 source .venv/bin/activate
-
-# Windows PowerShell
-.\.venv\Scripts\Activate.ps1
-
 python -m pip install -r requirements.txt
-```
-
-Set configuration as environment variables before starting the bot. Secret
-values can also be supplied through the ignored text files listed below.
-
-```bash
 export TELEGRAM_TOKEN="your-telegram-bot-token"
-export CHANNEL_ID="@your_channel"
-export STEAM_API_KEY="your-steam-web-api-key"
-export STRATZ_TOKEN="your-stratz-token"
-export OPENDOTA_API_KEY="your-opendota-api-key"
-```
-
-On Windows PowerShell, use `$env:TELEGRAM_TOKEN = "..."` syntax instead of
-`export`.
-
-Validate the required Telegram configuration and start the scheduled worker:
-
-```bash
+export CHANNEL_ID="@dotawatch"
 python bot.py --validate-config
 python bot.py
 ```
 
 ## Configuration
 
-Environment variables take precedence over their corresponding secret files.
-The files are read from the project directory and are ignored by Git.
-
-| Variable | Required | Default | Description |
+| Setting | Required | Default | Description |
 | --- | --- | --- | --- |
-| `TELEGRAM_TOKEN` | Yes | — | Telegram bot token; alternatively, use `telegram_token.txt`. |
-| `CHANNEL_ID` | Yes | `@dotawatch` | Channel username or chat ID for published posts. |
-| `STEAM_API_KEY` | No | — | Steam Web API key; alternatively, use `steam_api_key.txt`. |
-| `STRATZ_TOKEN` | No | — | STRATZ API token; alternatively, use `stratz_token.txt`. |
-| `OPENDOTA_API_KEY` | No | — | OpenDota API key; alternatively, use `opendota_api_key.txt`. |
-| `STATE_FILE` | No | `data/bot_state.json` | Persistent match-posting and recovery state. |
-| `DEFAULT_STREAM_URL` | No | Configured Twitch URL | Stream link included in preview captions. |
-| `MIN_PREVIEW_BANS` | No | `14` | Minimum bans required before a draft preview is posted. |
+| `TELEGRAM_TOKEN` | Yes | — | Telegram bot token. |
+| `CHANNEL_ID` | No | `@dotawatch` | Channel username or numeric chat ID. |
+| `STEAM_API_KEY` | No | — | Enables Steam live-match enrichment. |
+| `STRATZ_TOKEN` | No | — | Enables STRATZ GraphQL enrichment. |
+| `OPENDOTA_API_KEY` | No | — | Authenticates OpenDota requests. |
+| `STATE_FILE` | No | `data/bot_state.json` | Persistent match and delivery state. |
+| `DEFAULT_STREAM_URL` | No | `https://www.twitch.tv/dota2_paragon_ru` | Fallback stream link in captions. |
+| `MIN_PREVIEW_BANS` | No | `14` | Minimum bans required for a draft preview. |
 
-Tournament IDs and names, polling interval, request limits, and other operating
-defaults are defined in `config.py`. The container should mount persistent
-storage at `/app/data` if the bot state must survive container replacement.
+For credentials, environment variables take precedence over `telegram_token.txt`, `steam_api_key.txt`, `stratz_token.txt`, or `opendota_api_key.txt` in the project directory. The local Python app reads environment variables and these secret files directly; it does not automatically load `.env` files. Docker's `--env-file` passes variables into the container.
 
-## Command-line options
+## Usage and CLI
 
 | Command | Description |
 | --- | --- |
-| `python bot.py --validate-config` | Validate required runtime settings and exit. |
-| `python bot.py --once` | Run one discovery and posting cycle. |
-| `python bot.py --queue-status` | Print live and tracked match diagnostics. |
-| `python bot.py --post-preview MATCH_ID` | Post a preview for a specific match. |
-| `python bot.py --post-result MATCH_ID` | Post a result for a specific match. |
-| `python bot.py --backfill N` | Post up to `N` recent matches. |
-| `python bot.py --backfill N --any-league` | Backfill from any professional league. |
-| `python bot.py --backfill-tier1 N` | Backfill up to `N` tier-one matches. |
-| `python bot.py --backfill-league LEAGUE_ID` | Backfill recent matches from one league. |
-| `python bot.py --backfill-league-story LEAGUE_ID` | Post available previews and results from a league. |
-| `python bot.py --backfill-league-story LEAGUE_ID --story-count N` | Limit a league-story backfill to `N` matches. |
-| `python bot.py --backfill-league-story LEAGUE_ID --force-story-backfill` | Ignore the recorded sent state for that story backfill. |
+| `python bot.py` / `python bot.py --once` | Start scheduled checks / run one cycle. |
+| `python bot.py --validate-config` / `python bot.py --queue-status` | Validate settings / show tracked-match diagnostics. |
+| `python bot.py --post-preview MATCH_ID` / `python bot.py --post-result MATCH_ID` | Post a draft preview / result for one match. |
+| `python bot.py --backfill N` / `python bot.py --backfill-tier1 N` | Post `N` older matches / tier-one main-event matches. |
+| `python bot.py --backfill-league LEAGUE_ID` | Backfill up to three previous matches from a league. |
+| `python bot.py --backfill-league-story LEAGUE_ID` | Post available previews and results for completed league matches. |
 
-Backfill and manual-post commands publish to the configured Telegram channel.
-Use them with care on a production bot.
+Manual post and backfill commands publish to the configured Telegram channel.
 
-## Docker
+## Docker and Railway
 
-Build and run the container with a mounted state directory:
+Build and run the Docker image with a user-created `.env` file:
 
 ```bash
 docker build -t dota2-feed .
-docker run -d --name dota2-feed \
-  --env-file .env \
-  -v "$PWD/data:/app/data" \
+docker run --name dota2-feed --env-file .env \
+  -v dota2-feed-data:/app/data \
   dota2-feed
 ```
 
-The image uses Python 3.12 and starts `python bot.py`. On Windows, adapt the
-volume path to the syntax supported by the installed Docker environment.
+The named volume keeps the default `/app/data/bot_state.json` state file when a container is replaced. `railway.toml` configures Railway to build from the Dockerfile and restart the service after failures; set credentials and persistent storage in the service configuration.
 
-## Development and tests
-
-Install the Python dependencies, then run the test suite:
+## Testing
 
 ```bash
-python -m pip install -r requirements.txt
 python -m unittest discover tests
-```
-
-Release tooling checks are run separately with:
-
-```bash
 npm ci
 npm run test:release-config
+npm run build
 ```
 
-The release tooling requires Node.js `^22.14.0` or `>=24.10.0`.
+The Python suite covers bot readiness, image generation, provider clients, and resilience. Release configuration tests check version rules, release notes, and the README version updater. `npm run build` requires Docker Engine; Node.js release tooling requires `^22.14.0` or `>=24.10.0`.
 
-## Project layout
+## Project structure
 
 ```text
-bot.py                  Application entry point
-config.py               Tournament, API, and runtime defaults
-opendota_discovery.py   OpenDota discovery and match lookups
-steam_fetcher.py        Steam live league data
-stratz_fetcher.py       STRATZ match details and game constants
-image_generator.py      Preview and result card rendering
-formatter.py            Telegram caption formatting
-storage.py              Persistent posting and recovery state
-src/bot/                Discovery, orchestration, scheduling, and delivery
-src/core/               HTTP client, caching, logging, and error utilities
-src/models/             Match and player data models
-src/services/            Image, caption, and match adaptation services
-tests/                  Python and release configuration tests
+bot.py, config.py                   Entry point and runtime settings
+opendota_discovery.py               OpenDota discovery and snapshots
+steam_fetcher.py, stratz_fetcher.py Provider integrations
+image_generator.py, formatter.py    Card and caption generation
+storage.py                          Persistent match and delivery state
+src/
+  bot/                              Scheduling and posting
+  config/, core/                    Settings and shared HTTP utilities
+  models/, services/                Match data and processing
+tests/                              Python and release configuration
+docs/images/                        Generated match card example
+Dockerfile, railway.toml            Container and Railway setup
+.github/workflows/release.yml       Release workflow
 ```
 
 ## Releases
 
 Current version: `1.0.0`
 
-Releases are created from pushes to `master` after tests and the Docker build
-pass. semantic-release analyzes Conventional Commits, updates the package
-version and changelog, updates the version line above, creates a release commit
-and `vX.Y.Z` tag, and publishes a GitHub Release. It does not publish this
-private project to npm and does not create release pull requests.
+semantic-release updates the version and changelog, then creates a tag and GitHub Release from qualifying commits pushed to `master`.
 
-The first release is calculated from the retained application history and
-starts at `v1.0.0`; no baseline tag is needed. After that, `feat` creates a
-minor release, `fix`, `perf`, `revert`, and `security` create patch releases,
-and breaking changes create a major release. Internal maintenance types such
-as `docs`, `test`, `build`, `ci`, `style`, `refactor`, and `chore` do not
-independently trigger releases or appear in public release notes.
+[Changelog](CHANGELOG.md) · [Latest GitHub release](https://github.com/abdukabirov/dota2-feed/releases/latest)
 
 ## License
 
-No license file is currently included in this repository.
+Licensed under the [MIT License](LICENSE).
