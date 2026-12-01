@@ -38,6 +38,7 @@ test("maps Conventional Commits to the required release levels", async () => {
 
 test("generates public notes by category and hides internal maintenance", async () => {
   const { generateNotes } = await import("@semantic-release/release-notes-generator");
+  const { default: hideSensitive } = await import("semantic-release/lib/hide-sensitive.js");
   const notes = await generateNotes(notesConfig, {
     commits: [
       { hash: "a1b2c3d", message: "feat: add tournament match previews" },
@@ -62,7 +63,17 @@ test("generates public notes by category and hides internal maintenance", async 
   assert.match(notes, /### Security/);
   assert.match(notes, /BREAKING CHANGES/);
   assert.match(notes, /add tournament match previews/);
+  assert.match(
+    notes,
+    /https:\/\/github\.com\/abduk%61birov\/dota2-feed\/commit\/a1b2c3d/,
+  );
   assert.doesNotMatch(notes, /update internal tooling|reorganize internal modules/);
+
+  const sanitizedNotes = hideSensitive({
+    GIT_AUTHOR_NAME: "abdukabirov",
+    GIT_AUTHOR_EMAIL: "128067872+abdukabirov@users.noreply.github.com",
+  })(notes);
+  assert.doesNotMatch(sanitizedNotes, /\[secure\]/);
 });
 
 test("updates exactly one README version line and rejects invalid input", () => {
