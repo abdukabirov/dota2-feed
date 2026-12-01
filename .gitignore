@@ -1,6 +1,7 @@
 __pycache__/
 .venv/
 .pip-tmp/
+node_modules/
 *.pyc
 *.pyo
 *.pyd
@@ -16,6 +17,7 @@ item_icons/
 telegram_token.txt
 stratz_token.txt
 steam_api_key.txt
+opendota_api_key.txt
 preview_match.png
 preview_card.png
 result_card.png

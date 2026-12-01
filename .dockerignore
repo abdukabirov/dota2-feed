@@ -1,6 +1,7 @@
 .git
 .venv/
 .pip-tmp/
+node_modules/
 __pycache__/
 *.pyc
 *.pyo
@@ -10,9 +11,12 @@ __pycache__/
 bot.log
 bot_state.json
 data/
+.env
+.env.*
 telegram_token.txt
 stratz_token.txt
 steam_api_key.txt
+opendota_api_key.txt
 preview_card.png
 result_card.png
 hero_portraits/
