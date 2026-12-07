@@ -181,7 +181,7 @@ Dockerfile, railway.toml            Container and Railway setup
 
 ## Releases
 
-Current version: `1.0.0`
+Current version: `1.0.1`
 
 semantic-release updates the version and changelog, then creates a tag and GitHub Release from qualifying commits pushed to `master`.
 
