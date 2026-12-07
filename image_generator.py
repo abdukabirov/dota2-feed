@@ -188,8 +188,10 @@ def _fmt_duration(seconds):
 
 
 def _map_label(match: dict) -> str:
+    if match.get("series_reliable") is not True:
+        return ""
     game_number = int(match.get("game_number") or 0)
-    return f"Map {game_number}" if game_number else "Map"
+    return f"Map {game_number}" if game_number > 0 else ""
 
 
 def _safe_name(text):

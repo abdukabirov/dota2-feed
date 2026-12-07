@@ -254,6 +254,7 @@ def _build_series_context(
         "series_label": label,
         "game_number": game_number,
         "series_score": series_score,
+        "score_includes_current": bool(include_current_match_in_score),
         "is_grand_final": is_grand_final,
     }
 
@@ -273,39 +274,41 @@ def _build_steam_series_context(steam_live: dict) -> dict:
         "series_label": f"BO{best_of}" if best_of else None,
         "game_number": total_finished_maps + 1 if best_of else None,
         "series_score": {"radiant": radiant_wins, "dire": dire_wins} if total_finished_maps > 0 else None,
+        "score_includes_current": False,
         "is_grand_final": bool(best_of == 5),
     }
 
 
-def _infer_game_number_from_score(series_score: dict | None, include_current_map: bool) -> int | None:
-    series_score = series_score or {}
-    radiant_wins = int(series_score.get("radiant") or 0)
-    dire_wins = int(series_score.get("dire") or 0)
-    total_maps = radiant_wins + dire_wins
-    if total_maps <= 0:
-        return None
-    return total_maps if include_current_map else total_maps + 1
+def _series_context_is_reliable(context: dict) -> bool:
+    try:
+        game_number = int(context.get("game_number") or 0)
+        series_score = context.get("series_score")
+        radiant_wins = int(series_score["radiant"])
+        dire_wins = int(series_score["dire"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    if game_number < 1 or radiant_wins < 0 or dire_wins < 0:
+        return False
+    if int(context.get("best_of") or 0) == 1:
+        return False
+    expected_total = game_number if context.get("score_includes_current") else game_number - 1
+    return radiant_wins + dire_wins == expected_total
 
 
 def _merge_series_context(target: dict, context: dict, *, include_current_map: bool) -> dict:
+    target_reliable = _series_context_is_reliable(target)
+    context_reliable = _series_context_is_reliable(context or {})
     for key, value in (context or {}).items():
         if value is None:
             continue
-        if key == "series_score":
-            if value:
-                target[key] = value
-            continue
-        if key == "game_number":
-            if value:
+        if key in ("series_score", "game_number", "score_includes_current"):
+            if (context_reliable or not target_reliable) and (key == "score_includes_current" or value):
                 target[key] = value
             continue
         if key not in target or target.get(key) in (None, "", 0, False):
             target[key] = value
 
-    if not target.get("game_number"):
-        inferred = _infer_game_number_from_score(target.get("series_score"), include_current_map=include_current_map)
-        if inferred:
-            target["game_number"] = inferred
+    target["series_reliable"] = context_reliable or target_reliable
     return target
 
 
@@ -314,12 +317,32 @@ def _merge_recorded_preview_context(details: dict, match_id: int) -> dict:
     preview = record.get("preview") if isinstance(record.get("preview"), dict) else {}
     if not preview:
         return details
-    for key in ("series_id", "series_type", "best_of", "game_number"):
+    current_reliable = _series_context_is_reliable(details)
+    preview_reliable = _series_context_is_reliable(preview)
+    for key in ("series_id", "series_type", "best_of"):
         if preview.get(key) not in (None, "", 0, False):
             details[key] = preview.get(key)
+    if not current_reliable and preview.get("game_number") not in (None, "", 0, False):
+        details["game_number"] = preview["game_number"]
+    if not current_reliable and preview_reliable:
+        if isinstance(preview.get("series_score"), dict):
+            details["series_score"] = preview["series_score"]
+            details["score_includes_current"] = bool(preview.get("score_includes_current"))
+    details["series_reliable"] = _series_context_is_reliable(details)
     if not details.get("series_label") and details.get("best_of"):
         details["series_label"] = f"BO{int(details['best_of'])}"
     return details
+
+
+def _remember_series_context_in_post(match_id: int, kind: str, details: dict) -> None:
+    posts = state.get("match_posts") or {}
+    record = posts.get(str(int(match_id)))
+    payload = record.get(kind) if isinstance(record, dict) else None
+    if not isinstance(payload, dict):
+        return
+    for key in ("series_score", "score_includes_current", "series_reliable"):
+        if key in details:
+            payload[key] = details[key]
 
 
 def _apply_official_snapshot_result(details: dict, snapshot: dict, match_summary: dict | None = None) -> dict:
@@ -949,6 +972,7 @@ async def post_live_preview(match_summary: dict) -> None:
 
     try:
         await send_live_preview_post(details, state, match_id=match_id)
+        _remember_series_context_in_post(match_id, "preview", details)
     except Exception as exc:
         logger.error("Failed to post live preview %s: %s", match_id, exc)
 
@@ -1106,6 +1130,7 @@ async def post_exact_preview(match_id: int) -> None:
         return
     await send_historical_preview_post(details, match_id=int(match_id), post_delay_seconds=POST_DELAY_SECONDS)
     remember_match_post(state, int(match_id), "preview", details)
+    _remember_series_context_in_post(match_id, "preview", details)
     remember_previewed_match(state, int(match_id))
     save_state(state)
 
@@ -1270,6 +1295,7 @@ async def post_historical_preview_and_result(match_summary: dict) -> None:
                 post_delay_seconds=POST_DELAY_SECONDS,
             )
             remember_match_post(state, int(match_summary["match_id"]), "preview", preview_details)
+            _remember_series_context_in_post(int(match_summary["match_id"]), "preview", preview_details)
             remember_previewed_match(state, int(match_summary["match_id"]))
             save_state(state)
         except Exception as exc:
@@ -1334,6 +1360,7 @@ async def maybe_post_recovery_preview(match_summary: dict) -> None:
             match_id=match_id,
             post_delay_seconds=POST_DELAY_SECONDS,
         )
+        _remember_series_context_in_post(match_id, "preview", preview_details)
     except Exception as exc:
         logger.error("Failed to post recovery preview %s: %s", match_id, exc)
 
