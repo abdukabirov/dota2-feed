@@ -37,9 +37,9 @@ def _series_meta_line(match: dict) -> str:
     if match.get("series_label"):
         parts.append(str(match.get("series_label")))
 
-    game_number = match.get("game_number")
-    if game_number:
-        parts.append(f"Game {int(game_number)}")
+    game_line = _game_line(match)
+    if game_line:
+        parts.append(game_line)
 
     return " | ".join(parts)
 
@@ -83,12 +83,14 @@ def _display_series_score(match: dict) -> dict | None:
     if best_of <= 1 and not label.startswith("bo"):
         return None
     series_score = match.get("series_score")
-    if isinstance(series_score, dict):
-        return {
-            "radiant": int(series_score.get("radiant") or 0),
-            "dire": int(series_score.get("dire") or 0),
-        }
-    return {"radiant": 0, "dire": 0}
+    if not isinstance(series_score, dict):
+        return None
+    radiant = int(series_score.get("radiant") or 0)
+    dire = int(series_score.get("dire") or 0)
+    expected_total = int(match["game_number"]) if match.get("score_includes_current") else int(match["game_number"]) - 1
+    if radiant < 0 or dire < 0 or radiant + dire != expected_total:
+        return None
+    return {"radiant": radiant, "dire": dire}
 
 
 def _series_tag(match: dict) -> str:
@@ -104,9 +106,8 @@ def _series_tag(match: dict) -> str:
 
 
 def _game_line(match: dict) -> str:
-    game_number = int(match.get("game_number") or 0)
-    if game_number > 0:
-        return f"Game {game_number}"
+    if _display_series_score(match) is not None:
+        return f"Game {int(match['game_number'])}"
     return ""
 
 
