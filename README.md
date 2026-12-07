@@ -1,5 +1,5 @@
 <!-- markdownlint-disable MD033 -->
-<h1 align="center">Dota 2 Feed</h1>
+<h1 align="center">DotaWatch</h1>
 
 <p align="center">A Telegram bot that tracks professional Dota 2 matches and publishes illustrated draft previews and match results.</p>
 
@@ -10,12 +10,12 @@
   <img alt="Pillow" src="https://img.shields.io/badge/-Pillow-3776AB?style=flat-square" />
 </p>
 
-<p align="center"><a href="https://t.me/dotawatch">Telegram Channel</a> · <a href="https://github.com/abdukabirov/dota2-feed/releases/latest">Latest Release</a> · <a href="CHANGELOG.md">Changelog</a></p>
+<p align="center"><a href="https://t.me/dotawatch">Telegram Channel</a> · <a href="https://github.com/abdukabirov/dotawatch/releases/latest">Latest Release</a> · <a href="CHANGELOG.md">Changelog</a></p>
 <!-- markdownlint-enable MD033 -->
 
 ## Overview
 
-Dota 2 Feed follows professional matches in configured tier-one tournaments and publishes match updates to the [DotaWatch Telegram channel](https://t.me/dotawatch). It creates illustrated draft previews and result cards with team, hero, and player information.
+DotaWatch follows professional matches in configured tier-one tournaments and publishes match updates to the [DotaWatch Telegram channel](https://t.me/dotawatch). It creates illustrated draft previews and result cards with team, hero, and player information.
 
 OpenDota provides match discovery and snapshots. Steam adds live-game and scoreboard context, while STRATZ supplements match and player details when available. The bot combines these sources rather than relying on any one provider for every field.
 
@@ -84,8 +84,8 @@ Requirements: Python 3.12, a Telegram bot token from [@BotFather](https://t.me/B
 ### Windows PowerShell
 
 ```powershell
-git clone https://github.com/abdukabirov/dota2-feed.git
-cd dota2-feed
+git clone https://github.com/abdukabirov/dotawatch.git
+cd dotawatch
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
@@ -98,8 +98,8 @@ python bot.py
 ### Linux and macOS
 
 ```bash
-git clone https://github.com/abdukabirov/dota2-feed.git
-cd dota2-feed
+git clone https://github.com/abdukabirov/dotawatch.git
+cd dotawatch
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -142,24 +142,13 @@ Manual post and backfill commands publish to the configured Telegram channel.
 Build and run the Docker image with a user-created `.env` file:
 
 ```bash
-docker build -t dota2-feed .
-docker run --name dota2-feed --env-file .env \
-  -v dota2-feed-data:/app/data \
-  dota2-feed
+docker build -t dotawatch .
+docker run --name dotawatch --env-file .env \
+  -v dotawatch-data:/app/data \
+  dotawatch
 ```
 
 The named volume keeps the default `/app/data/bot_state.json` state file when a container is replaced. `railway.toml` configures Railway to build from the Dockerfile and restart the service after failures; set credentials and persistent storage in the service configuration.
-
-## Testing
-
-```bash
-python -m unittest discover tests
-npm ci
-npm run test:release-config
-npm run build
-```
-
-The Python suite covers bot readiness, image generation, provider clients, and resilience. Release configuration tests check version rules, release notes, and the README version updater. `npm run build` requires Docker Engine; Node.js release tooling requires `^22.14.0` or `>=24.10.0`.
 
 ## Project structure
 
@@ -173,19 +162,14 @@ src/
   bot/                              Scheduling and posting
   config/, core/                    Settings and shared HTTP utilities
   models/, services/                Match data and processing
-tests/                              Python and release configuration
 docs/images/                        Generated match card example
 Dockerfile, railway.toml            Container and Railway setup
 .github/workflows/release.yml       Release workflow
 ```
 
-## Releases
+## Version
 
 Current version: `1.0.1`
-
-semantic-release updates the version and changelog, then creates a tag and GitHub Release from qualifying commits pushed to `master`.
-
-[Changelog](CHANGELOG.md) · [Latest GitHub release](https://github.com/abdukabirov/dota2-feed/releases/latest)
 
 ## License
 

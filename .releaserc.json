@@ -134,9 +134,9 @@
               "hidden": true
             }
           ],
-          "commitUrlFormat": "https://github.com/abduk%61birov/dota2-feed/commit/{{hash}}",
-          "issueUrlFormat": "https://github.com/abduk%61birov/dota2-feed/issues/{{id}}",
-          "compareUrlFormat": "https://github.com/abduk%61birov/dota2-feed/compare/{{previousTag}}...{{currentTag}}"
+          "commitUrlFormat": "https://github.com/abduk%61birov/dotawatch/commit/{{hash}}",
+          "issueUrlFormat": "https://github.com/abduk%61birov/dotawatch/issues/{{id}}",
+          "compareUrlFormat": "https://github.com/abduk%61birov/dotawatch/compare/{{previousTag}}...{{currentTag}}"
         }
       }
     ],
