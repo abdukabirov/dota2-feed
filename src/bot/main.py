@@ -68,6 +68,8 @@ logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 
+_series_wait_cycles: dict[int, int] = {}
+
 def _apply_logo_fallback(details: dict, match_summary: dict | None = None) -> dict:
     match_summary = match_summary or {}
     radiant_team = details.setdefault("radiant_team", {})
@@ -139,6 +141,17 @@ def _series_best_of(series_type: int | None) -> int | None:
     return mapping.get(int(series_type)) if series_type is not None else None
 
 
+def _series_team_id(match: dict, side: str) -> int:
+    team = match.get(f"{side}_team")
+    if isinstance(team, dict) and team.get("id") not in (None, "", 0, False):
+        return int(team["id"])
+    for key in (f"{side}_team_id", f"{side}_id", f"team_id_{side}"):
+        value = match.get(key)
+        if value not in (None, "", 0, False):
+            return int(value)
+    return 0
+
+
 def _build_series_context(
     match_id: int,
     league_id: int | None,
@@ -153,18 +166,8 @@ def _build_series_context(
     series_type = snapshot.get("series_type")
     if series_type is None:
         series_type = match_summary.get("series_type")
-    snapshot_radiant_id = int(
-        snapshot.get("radiant_team_id")
-        or match_summary.get("radiant_team_id")
-        or match_summary.get("team_id_radiant")
-        or 0
-    )
-    snapshot_dire_id = int(
-        snapshot.get("dire_team_id")
-        or match_summary.get("dire_team_id")
-        or match_summary.get("team_id_dire")
-        or 0
-    )
+    snapshot_radiant_id = _series_team_id(snapshot, "radiant") or _series_team_id(match_summary, "radiant")
+    snapshot_dire_id = _series_team_id(snapshot, "dire") or _series_team_id(match_summary, "dire")
 
     resolved_league_id = int(league_id or snapshot.get("leagueid") or match_summary.get("leagueid") or match_summary.get("league_id") or 0)
     league_rows: list[dict] | None = None
@@ -217,6 +220,10 @@ def _build_series_context(
                 current_index = index
                 break
 
+        current_row = series_matches[current_index - 1] if current_index else {}
+        snapshot_radiant_id = _series_team_id(current_row, "radiant") or snapshot_radiant_id
+        snapshot_dire_id = _series_team_id(current_row, "dire") or snapshot_dire_id
+
         if include_series_score:
             team_wins: dict[int, int] = {}
             if current_index:
@@ -224,17 +231,30 @@ def _build_series_context(
                 scored_matches = series_matches[:score_until]
             else:
                 scored_matches = []
+            valid_score = bool(
+                snapshot_radiant_id
+                and snapshot_dire_id
+                and snapshot_radiant_id != snapshot_dire_id
+            )
+            team_ids = {snapshot_radiant_id, snapshot_dire_id}
             for row in scored_matches:
-                radiant_team_id = int(row.get("radiant_team_id") or 0)
-                dire_team_id = int(row.get("dire_team_id") or 0)
-                radiant_win = bool(row.get("radiant_win"))
+                radiant_team_id = _series_team_id(row, "radiant")
+                dire_team_id = _series_team_id(row, "dire")
+                radiant_win = row.get("radiant_win")
+                if (
+                    not radiant_team_id
+                    or not dire_team_id
+                    or {radiant_team_id, dire_team_id} != team_ids
+                    or not isinstance(radiant_win, bool)
+                ):
+                    valid_score = False
+                    break
                 winner_id = radiant_team_id if radiant_win else dire_team_id
-                if winner_id:
-                    team_wins[winner_id] = team_wins.get(winner_id, 0) + 1
+                team_wins[winner_id] = team_wins.get(winner_id, 0) + 1
 
             radiant_team_id = snapshot_radiant_id
             dire_team_id = snapshot_dire_id
-            if (radiant_team_id or dire_team_id) and current_index:
+            if valid_score and radiant_team_id and dire_team_id and current_index:
                 series_score = {
                     "radiant": team_wins.get(radiant_team_id, 0),
                     "dire": team_wins.get(dire_team_id, 0),
@@ -254,6 +274,8 @@ def _build_series_context(
         "series_label": label,
         "game_number": game_number,
         "series_score": series_score,
+        "radiant_team_id": snapshot_radiant_id,
+        "dire_team_id": snapshot_dire_id,
         "score_includes_current": bool(include_current_match_in_score),
         "is_grand_final": is_grand_final,
     }
@@ -264,8 +286,16 @@ def _build_steam_series_context(steam_live: dict) -> dict:
         return {}
 
     best_of = _series_best_of(steam_live.get("series_type"))
-    radiant_wins = int(steam_live.get("radiant_series_wins") or 0)
-    dire_wins = int(steam_live.get("dire_series_wins") or 0)
+    radiant_wins = steam_live.get("radiant_series_wins")
+    dire_wins = steam_live.get("dire_series_wins")
+    has_score = (
+        type(radiant_wins) is int
+        and type(dire_wins) is int
+        and radiant_wins >= 0
+        and dire_wins >= 0
+    )
+    radiant_wins = int(radiant_wins or 0)
+    dire_wins = int(dire_wins or 0)
     total_finished_maps = radiant_wins + dire_wins
 
     return {
@@ -273,9 +303,30 @@ def _build_steam_series_context(steam_live: dict) -> dict:
         "best_of": best_of,
         "series_label": f"BO{best_of}" if best_of else None,
         "game_number": total_finished_maps + 1 if best_of else None,
-        "series_score": {"radiant": radiant_wins, "dire": dire_wins} if total_finished_maps > 0 else None,
+        "series_score": {"radiant": radiant_wins, "dire": dire_wins} if has_score else None,
         "score_includes_current": False,
         "is_grand_final": bool(best_of == 5),
+    }
+
+
+def _steam_preview_series_context(series_context: dict, steam_context: dict) -> dict:
+    game_number = int(steam_context.get("game_number") or 0)
+    series_score = steam_context.get("series_score")
+    best_of = int(series_context.get("best_of") or steam_context.get("best_of") or 0)
+    if (
+        best_of <= 1
+        or game_number < 1
+        or not isinstance(series_score, dict)
+    ):
+        return {}
+    radiant_wins = int(series_score.get("radiant") or 0)
+    dire_wins = int(series_score.get("dire") or 0)
+    if radiant_wins < 0 or dire_wins < 0 or radiant_wins + dire_wins != game_number - 1:
+        return {}
+    return {
+        "game_number": game_number,
+        "series_score": {"radiant": radiant_wins, "dire": dire_wins},
+        "score_includes_current": False,
     }
 
 
@@ -325,13 +376,75 @@ def _merge_recorded_preview_context(details: dict, match_id: int) -> dict:
     if not current_reliable and preview.get("game_number") not in (None, "", 0, False):
         details["game_number"] = preview["game_number"]
     if not current_reliable and preview_reliable:
-        if isinstance(preview.get("series_score"), dict):
-            details["series_score"] = preview["series_score"]
-            details["score_includes_current"] = bool(preview.get("score_includes_current"))
+        preview_score = preview.get("series_score")
+        preview_radiant_id = _series_team_id(preview, "radiant")
+        preview_dire_id = _series_team_id(preview, "dire")
+        current_radiant_id = _series_team_id(details, "radiant")
+        current_dire_id = _series_team_id(details, "dire")
+        radiant_win = details.get("radiant_win")
+        if (
+            isinstance(preview_score, dict)
+            and preview_radiant_id
+            and preview_dire_id
+            and {preview_radiant_id, preview_dire_id} == {current_radiant_id, current_dire_id}
+            and radiant_win in (True, False)
+        ):
+            wins = {
+                preview_radiant_id: int(preview_score.get("radiant") or 0),
+                preview_dire_id: int(preview_score.get("dire") or 0),
+            }
+            winner_id = current_radiant_id if radiant_win else current_dire_id
+            wins[winner_id] = wins.get(winner_id, 0) + 1
+            details["series_score"] = {
+                "radiant": wins.get(current_radiant_id, 0),
+                "dire": wins.get(current_dire_id, 0),
+            }
+            details["score_includes_current"] = True
     details["series_reliable"] = _series_context_is_reliable(details)
     if not details.get("series_label") and details.get("best_of"):
         details["series_label"] = f"BO{int(details['best_of'])}"
     return details
+
+
+def _wait_for_series_result(match_id: int, details: dict) -> bool:
+    if (
+        details.get("series_reliable")
+        or not details.get("series_id")
+        or int(details.get("best_of") or 0) <= 1
+    ):
+        _series_wait_cycles.pop(int(match_id), None)
+        return False
+    match_id = int(match_id)
+    tracked = state.get("tracked_live_matches") or {}
+    key = str(match_id)
+    entry = tracked.get(key)
+    if entry is not None and not isinstance(entry, dict):
+        tracked.pop(key, None)
+        state["tracked_live_matches"] = tracked
+        save_state(state)
+        entry = None
+    tracked_entry = dict(entry) if isinstance(entry, dict) and entry.get("match_id") else None
+    cycles = int(
+        tracked_entry.get("series_wait_cycles") or 0
+        if tracked_entry is not None
+        else _series_wait_cycles.get(match_id, 0)
+    )
+    if cycles >= 2:
+        _series_wait_cycles.pop(match_id, None)
+        if tracked_entry is not None:
+            tracked_entry.pop("series_wait_cycles", None)
+            tracked[key] = tracked_entry
+        return False
+    next_cycle = cycles + 1
+    if tracked_entry is not None:
+        tracked_entry["series_wait_cycles"] = next_cycle
+        tracked[key] = tracked_entry
+        state["tracked_live_matches"] = tracked
+        save_state(state)
+    else:
+        _series_wait_cycles[match_id] = next_cycle
+    logger.info("Waiting for series data for result %s (cycle %s/2).", match_id, cycles + 1)
+    return True
 
 
 def _remember_series_context_in_post(match_id: int, kind: str, details: dict) -> None:
@@ -343,6 +456,10 @@ def _remember_series_context_in_post(match_id: int, kind: str, details: dict) ->
     for key in ("series_score", "score_includes_current", "series_reliable"):
         if key in details:
             payload[key] = details[key]
+    for side in ("radiant", "dire"):
+        team_id = _series_team_id(details, side)
+        if team_id:
+            payload[f"{side}_team_id"] = team_id
 
 
 def _apply_official_snapshot_result(details: dict, snapshot: dict, match_summary: dict | None = None) -> dict:
@@ -736,9 +853,12 @@ def _build_preview_details(match_summary: dict) -> dict:
     )
     steam_series_context = _build_steam_series_context(steam_live)
     merged_series_context = dict(series_context)
-    for key, value in steam_series_context.items():
+    for key in ("series_type", "best_of", "series_label", "is_grand_final"):
+        value = steam_series_context.get(key)
         if value is not None and not merged_series_context.get(key):
             merged_series_context[key] = value
+    if not merged_series_context.get("game_number"):
+        merged_series_context.update(_steam_preview_series_context(series_context, steam_series_context))
     _merge_series_context(details, merged_series_context, include_current_map=False)
     return _apply_logo_fallback(details, match_summary)
 
@@ -927,6 +1047,8 @@ async def post_match(match_summary: dict, snapshot: dict | None = None) -> None:
         include_current_map=True,
     )
     _merge_recorded_preview_context(details, match_id)
+    if _wait_for_series_result(match_id, details):
+        return
     _merge_snapshot_player_loadouts(details, snapshot)
     _merge_live_neutral_items(details, match_summary)
     _apply_logo_fallback(details, match_summary)
@@ -1207,8 +1329,11 @@ async def check_and_post() -> None:
 
     logger.info("Found %s finished tracked matches.", len(new_matches))
     for match in new_matches:
-        await maybe_post_recovery_preview(match)
-        await post_match(match)
+        try:
+            await maybe_post_recovery_preview(match)
+            await post_match(match)
+        except Exception as exc:
+            logger.error("Failed to process match %s (%s).", match.get("match_id"), type(exc).__name__)
 
 
 async def backfill_history(count: int = 10, any_league: bool = False) -> None:

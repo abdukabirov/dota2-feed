@@ -22,6 +22,22 @@ def _plain(value: str, limit: int = 36) -> str:
     return escape(_clip(value, limit))
 
 
+def _fit_team_names(radiant_name: str, dire_name: str, budget: int = 46) -> tuple[str, str]:
+    radiant = " ".join(str(radiant_name or "Radiant").split())
+    dire = " ".join(str(dire_name or "Dire").split())
+    if len(radiant) + len(dire) <= budget:
+        return escape(radiant), escape(dire)
+
+    if len(radiant) <= 22:
+        radiant_limit = len(radiant)
+    elif len(dire) <= 22:
+        radiant_limit = budget - len(dire)
+    else:
+        radiant_limit = budget // 2
+    dire_limit = budget - radiant_limit
+    return _plain(radiant, radiant_limit), _plain(dire, dire_limit)
+
+
 def _winner_side(match: dict):
     if match.get("radiant_win") is not None:
         return bool(match.get("radiant_win"))
@@ -67,12 +83,13 @@ def _series_score_line(match: dict) -> str:
 
 
 def _preview_matchup_line(radiant_name: str, dire_name: str, match: dict) -> str:
+    radiant, dire = _fit_team_names(radiant_name, dire_name)
     series_score = _display_series_score(match)
     if series_score is not None:
         radiant_series = int(series_score.get("radiant", 0))
         dire_series = int(series_score.get("dire", 0))
-        return f"{_plain(radiant_name, 22)} [{radiant_series}:{dire_series}] {_plain(dire_name, 22)}"
-    return f"{_plain(radiant_name, 28)} vs {_plain(dire_name, 28)}"
+        return f"{radiant} [{radiant_series}:{dire_series}] {dire}"
+    return f"{radiant} vs {dire}"
 
 
 def _display_series_score(match: dict) -> dict | None:
@@ -132,12 +149,13 @@ def build_result_caption(match: dict) -> str:
     series_meta = _series_meta_line(match)
     game_line = _game_line(match)
     lines = [_b(league_name, 52), ""]
+    radiant_display, dire_display = _fit_team_names(radiant_name, dire_name)
     if series_score is not None:
         radiant_series = int(series_score.get("radiant", 0))
         dire_series = int(series_score.get("dire", 0))
-        matchup = f"{_plain(radiant_name, 22)} [{radiant_series}:{dire_series}] {_plain(dire_name, 22)}"
+        matchup = f"{radiant_display} [{radiant_series}:{dire_series}] {dire_display}"
     else:
-        matchup = f"{_plain(radiant_name, 24)} vs {_plain(dire_name, 24)}"
+        matchup = f"{radiant_display} vs {dire_display}"
     lines.append(matchup)
     if series_meta:
         lines.append(_e(series_meta, 42))

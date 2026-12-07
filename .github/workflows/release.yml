@@ -4,6 +4,9 @@ name: Release
   push:
     branches:
       - master
+  pull_request:
+    branches:
+      - master
 
 permissions:
   contents: read
@@ -33,6 +36,7 @@ jobs:
         run: docker build -t dota2-feed:${{ github.sha }} .
 
   release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     needs: test-and-build
     runs-on: ubuntu-latest
     permissions:
