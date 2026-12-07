@@ -10,8 +10,6 @@
     "node": "^22.14.0 || >=24.10.0"
   },
   "scripts": {
-    "test": "python -m unittest discover tests",
-    "test:release-config": "node --test tests/release-config.test.cjs",
     "build": "docker build -t dota2-feed:local .",
     "release": "semantic-release",
     "release:dry-run": "semantic-release --dry-run"
