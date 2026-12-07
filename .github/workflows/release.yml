@@ -33,7 +33,7 @@ jobs:
       - name: Install Python dependencies
         run: python -m pip install -r requirements.txt
       - name: Build Docker image
-        run: docker build -t dota2-feed:${{ github.sha }} .
+        run: docker build -t dotawatch:${{ github.sha }} .
 
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'

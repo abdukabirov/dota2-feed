@@ -1,16 +1,16 @@
 {
-  "name": "dota2-feed",
+  "name": "dotawatch",
   "version": "1.0.1",
   "private": true,
   "repository": {
     "type": "git",
-    "url": "https://github.com/abdukabirov/dota2-feed.git"
+    "url": "https://github.com/abdukabirov/dotawatch.git"
   },
   "engines": {
     "node": "^22.14.0 || >=24.10.0"
   },
   "scripts": {
-    "build": "docker build -t dota2-feed:local .",
+    "build": "docker build -t dotawatch:local .",
     "release": "semantic-release",
     "release:dry-run": "semantic-release --dry-run"
   },
