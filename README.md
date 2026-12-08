@@ -169,7 +169,7 @@ Dockerfile, railway.toml            Container and Railway setup
 
 ## Version
 
-Current version: `1.0.1`
+Current version: `1.0.2`
 
 ## License
 
